@@ -1,9 +1,6 @@
 name: Windows release package
 
 on:
-  push:
-    branches:
-      - feature/automatic-process-attach
   workflow_dispatch:
 
 permissions:
