@@ -125,7 +125,7 @@ void ProcessStartWatch::Run()
 		{
 			IWbemClassObject* event = NULL;
 			ULONG returned = 0;
-			const HRESULT next = events->NextEvent(500, 1, &event, &returned);
+			const HRESULT next = events->Next(500, 1, &event, &returned);
 			if (SUCCEEDED(next) && returned == 1 && event)
 			{
 				VARIANT processId;
