@@ -1,0 +1,84 @@
+name: Windows release package
+
+on:
+  push:
+    branches:
+      - feature/automatic-process-attach
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and package x86/x64
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Visual Studio 2019 build tools
+        shell: powershell
+        run: |
+          $installerPath = Join-Path $env:RUNNER_TEMP 'vs_buildtools.exe'
+          Invoke-WebRequest -Uri 'https://aka.ms/vs/16/release/vs_buildtools.exe' -OutFile $installerPath
+
+          $arguments = @(
+            '--quiet',
+            '--wait',
+            '--norestart',
+            '--nocache',
+            '--installPath',
+            'C:\BuildTools2019',
+            '--add',
+            'Microsoft.Component.MSBuild',
+            '--add',
+            'Microsoft.VisualStudio.Component.VC.v141.x86.x64',
+            '--add',
+            'Microsoft.VisualStudio.Component.VC.v141.ATL',
+            '--add',
+            'Microsoft.VisualStudio.Component.VC.v141.MFC',
+            '--add',
+            'Microsoft.VisualStudio.Component.WinXP',
+            '--add',
+            'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+            '--add',
+            'Microsoft.VisualStudio.Component.VC.ATL',
+            '--add',
+            'Microsoft.VisualStudio.Component.VC.ATLMFC',
+            '--add',
+            'Microsoft.VisualStudio.Component.Windows10SDK.19041',
+            '--add',
+            'Microsoft.VisualStudio.Component.VC.CMake.Project',
+            '--includeRecommended'
+          )
+          $installation = Start-Process -FilePath $installerPath -ArgumentList $arguments -Wait -PassThru
+          if ($installation.ExitCode -notin @(0, 3010)) {
+            throw "Visual Studio 2019 installation failed with exit code $($installation.ExitCode)."
+          }
+
+      - name: Install Rust toolchain
+        shell: powershell
+        run: |
+          rustup toolchain install 1.88.0-x86_64-pc-windows-msvc --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed.' }
+          rustup target add x86_64-pc-windows-msvc --toolchain 1.88.0-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust target installation failed.' }
+
+      - name: Build, test, and package
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1 -Architecture x86-x64 -Package
+          if ($LASTEXITCODE -ne 0) { throw 'ProxyLane release build failed.' }
+
+      - name: Upload release package and build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProxyLane-Windows-${{ github.sha }}
+          path: |
+            dist
+            build/release
+          if-no-files-found: ignore
+          retention-days: 14
