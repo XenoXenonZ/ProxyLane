@@ -4223,7 +4223,7 @@ void CPage3::UpdateAutoAttachWatch()
 		return;
 	}
 
-	const std::vector<std::wstring> patterns = AutoAttachRules::Parse(static_cast<LPCWSTR>(paths));
+	std::vector<std::wstring> patterns = AutoAttachRules::Parse(static_cast<LPCWSTR>(paths));
 
 	if (patterns.empty())
 	{
