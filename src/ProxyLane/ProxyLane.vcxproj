@@ -380,6 +380,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(ProjectDir)..\..\scri
     <ClCompile Include="ModernUI.cpp" />
     <ClCompile Include="Page1.cpp" />
     <ClCompile Include="ProfileSharing.cpp" />
+    <ClCompile Include="ProcessStartWatch.cpp" />
     <ClCompile Include="ConfigImport.cpp" />
     <ClCompile Include="Page2.cpp" />
     <ClCompile Include="Page3.cpp" />
@@ -454,6 +455,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(ProjectDir)..\..\scri
     <ClInclude Include="ChainNodeEditDialog.h" />
     <ClInclude Include="ProxyTestError.h" />
     <ClInclude Include="ProfileShareCodec.h" />
+    <ClInclude Include="ProcessStartWatch.h" />
+    <ClInclude Include="AutoAttachRules.h" />
     <ClInclude Include="ConfigImport.h" />
     <ClInclude Include="Page2.h" />
     <ClInclude Include="LoaderDiagnosticCapture.h" />

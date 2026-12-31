@@ -49,6 +49,7 @@ inline const std::set<std::string>& KnownFields()
         result.insert("doh_url"); result.insert("doh_bootstrap");
         result.insert("fake_ip_range");
         result.insert("block_ping");
+        result.insert("auto_attach_processes"); result.insert("auto_attach_paths");
         return result;
     }();
     return fields;
@@ -84,7 +85,7 @@ inline void CheckFields(const Json& value, const std::set<std::string>& allowed)
 inline const std::set<std::string>& SupportedFeatures()
 {
     static const std::set<std::string> features = {"dns.doh.v1", "dns.doh.v2", "dns.fake-ip-range.v1", "dns.fake-ip-range.v2",
-        "ssh.private-key.v1", "icmp.block-ping.v1"};
+        "ssh.private-key.v1", "icmp.block-ping.v1", "process.auto-attach.v1"};
     return features;
 }
 
@@ -102,6 +103,8 @@ inline std::set<std::string> RequiredFeatures(const Json& value)
     }
     if (UsesPrivateKey(value)) result.insert("ssh.private-key.v1");
     if (value.contains("block_ping")) result.insert("icmp.block-ping.v1");
+    if (value.contains("auto_attach_processes") || value.contains("auto_attach_paths"))
+        result.insert("process.auto-attach.v1");
     return result;
 }
 
@@ -175,6 +178,8 @@ inline void Validate(const Json& value)
         throw Error("profile.invalid_endpoint");
     const char* booleans[] = {"hook_tcp", "hook_udp", "block_udp", "block_ipv6",
         "hook_children", "redirect_private_dns"};
+    if (value.contains("auto_attach_processes") && !value.at("auto_attach_processes").is_boolean())
+        throw Error("share.invalid_fields");
     if (value.contains("block_ping") && !value.at("block_ping").is_boolean())
         throw Error("share.invalid_fields");
     for (const char* key : booleans)
@@ -205,6 +210,17 @@ inline void Validate(const Json& value)
         {
             Json wrapper = {{"line", line}};
             bytes += String(wrapper, "line", 32767).size() + 2;
+            if (bytes > 32767) throw Error("share.invalid_rules");
+        }
+    }
+    if (value.contains("auto_attach_paths")) {
+        Json wrapper = {{"auto_attach_paths", value.at("auto_attach_paths")}};
+        if (!wrapper.at("auto_attach_paths").is_array() || wrapper.at("auto_attach_paths").size() > 4096)
+            throw Error("share.invalid_rules");
+        size_t bytes = 0;
+        for (const auto& line : wrapper.at("auto_attach_paths")) {
+            Json lineWrapper = {{"line", line}};
+            bytes += String(lineWrapper, "line", 32767).size() + 2;
             if (bytes > 32767) throw Error("share.invalid_rules");
         }
     }

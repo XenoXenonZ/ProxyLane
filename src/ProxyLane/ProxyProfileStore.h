@@ -20,6 +20,8 @@ struct CfgProxyItem
 	BOOL bBlockIPv6;
 	BOOL bBlockPing = FALSE;
 	BOOL bHookChildProcess;
+	BOOL bAutoAttachProcesses = FALSE;
+	CString strAutoAttachPaths;
 	int dnsOpt;
 	CString strFakeIpRange;
     CString strDohUrl;

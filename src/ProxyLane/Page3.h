@@ -11,6 +11,8 @@
 #include "AsyncSnapshot.h"
 #include "StoreLaunchLog.h"
 #include "HookedChildWatch.h"
+#include "ProcessStartWatch.h"
+#include "AutoAttachRules.h"
 #include "AdminHelperIo.h"
 #include "AutomationProcessWait.h"
 #include <list>
@@ -27,6 +29,7 @@ struct AutomationOptions;
 #define WM_STORE_LAUNCH_EVENT (WM_APP + 207)
 #define WM_HOOKED_CHILD_BURST (WM_APP + 208)
 #define WM_HELPER_REPLY (WM_APP + 209)
+#define WM_AUTO_ATTACH_PROCESS (WM_APP + 210)
 
 #define WM_WINDOW_FINDER_CANCEL   (WM_APP + 204)
 
@@ -293,6 +296,16 @@ private:
 	// of its explanation until the proxy starts or the test status resets.
 	BOOL m_showTestStatus = FALSE;
 	BOOL m_processesExpanded;
+	ProcessStartWatch m_autoAttachWatch;
+	BOOL m_autoAttachWatchActive = FALSE;
+	WPARAM m_autoAttachGeneration = 0;
+	CString m_autoAttachPathText;
+	std::vector<std::wstring> m_autoAttachPaths;
+	std::set<std::pair<DWORD, ULONGLONG> > m_autoAttachAttempted;
+	void UpdateAutoAttachWatch();
+	void ScanExistingAutoAttachProcesses();
+	void TryAutoAttachProcess(DWORD pid, BOOL fromStartEvent = FALSE);
+	afx_msg LRESULT OnAutoAttachProcess(WPARAM generation, LPARAM processIdOrError);
 	std::vector<RecentApplications::Entry> m_recentEntries;
 	RecentApplications::Load* m_recentLoad;
 	BOOL m_recentConsumed;
@@ -308,6 +321,7 @@ public:
 
 	void OnPageActivated();
 	void OnProxyStateChanged(BOOL running);
+	void OnAutoAttachSettingsChanged();
 	void CheckHelperReplies();
 	int UpdatePslist(BOOL bRefresh);
 	BOOL ProxyProcess(DWORD dwPid);

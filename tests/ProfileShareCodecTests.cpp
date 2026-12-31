@@ -81,6 +81,20 @@ int ProfileShareCodecTestsMain()
         ping["block_ping"] = "true";
         Reject(V3({{"required_features", Json::array({"icmp.block-ping.v1"})}, {"profile", ping}}));
     }
+    {
+        Json automatic = original;
+        automatic["auto_attach_processes"] = true;
+        automatic["auto_attach_paths"] = Json::array({"C:\\Apps\\ChatGPT\\ChatGPT.exe", "D:\\Tools\\*.exe"});
+        assert(ProfileShare::RequiredFeatures(automatic).count("process.auto-attach.v1"));
+        const std::string automaticCode = ProfileShare::Encode(automatic);
+        assert(automaticCode.find(ProfileShare::ExtensiblePrefix) == 0);
+        assert(ProfileShare::Decode(automaticCode) == automatic);
+        RejectValue(automatic);
+        Json envelope = {{"required_features", Json::array({"process.auto-attach.v1"})}, {"profile", automatic}};
+        assert(ProfileShare::Encode(automatic) == V3(envelope));
+        automatic["auto_attach_paths"] = Json::array({1});
+        Reject(ProfileShare::Encode(automatic));
+    }
     for (const char* type : {"SOCKS5", "HTTP", "NOPROXY"})
     {
         Json value = original;

@@ -24,9 +24,11 @@ const Field checkFields[] = {
     {IDC_CHECK_BLOCKUDP, "block_udp"}, {IDC_CHECK_BLOCK_IPV6, "block_ipv6"},
     {IDC_CHECK_BLOCK_PING, "block_ping"},
     {IDC_CHECK_HOOKCHILDPROCESS, "hook_children"},
+    {IDC_CHECK_AUTO_ATTACH, "auto_attach_processes"},
     {IDC_CHECK_REDIRECT_PRIVATE_DNS, "redirect_private_dns"}
 };
-const Field ruleFields[] = {{IDC_EDIT_CHILDFILTER, "child_rules"}, {IDC_EDIT_TARGETFILTER, "target_rules"}};
+const Field ruleFields[] = {{IDC_EDIT_CHILDFILTER, "child_rules"}, {IDC_EDIT_TARGETFILTER, "target_rules"},
+    {IDC_EDIT_AUTO_ATTACH_PATHS, "auto_attach_paths"}};
 
 std::string Utf8(const CString& text)
 {
@@ -281,6 +283,10 @@ void CPage1::OnCopyProfile()
             }
             value[field.key] = lines;
         }
+        if (!value["auto_attach_processes"].get<bool>() && value["auto_attach_paths"].empty()) {
+            value.erase("auto_attach_processes");
+            value.erase("auto_attach_paths");
+        }
         value["dns_mode"] = m_btnDNSDoh.GetCheck() == BST_CHECKED ? 2 : m_btnDNSLocal.GetCheck() == BST_CHECKED ? 0 : 1;
         const CString fakeIp = GetFakeIpRange();
         if (!fakeIp.IsEmpty()) value["fake_ip_range"] = Utf8(fakeIp);
@@ -342,7 +348,8 @@ void CPage1::OnPasteProfile()
         {
             std::string rules;
             bool first = true;
-            for (const auto& line : value.at(field.key))
+            const Json lines = value.contains(field.key) ? value.at(field.key) : Json::array();
+            for (const auto& line : lines)
             {
                 if (!first) rules += "\r\n";
                 rules += line.get<std::string>();

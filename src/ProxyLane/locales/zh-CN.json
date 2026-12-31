@@ -198,6 +198,8 @@
   "page1.direct_block_udp": "禁止 UDP（优先于接管 UDP）",
   "page1.proxy_udp": "代理 UDP（仅 SOCKS5）",
   "page1.proxy_children": "代理子进程",
+  "page1.auto_attach": "自动接管匹配的进程",
+  "page1.auto_attach_hint": "每行填写一个可执行文件路径或通配符，与子进程规则相互独立。",
   "page1.block_udp": "禁止 UDP（优先于代理 UDP）",
   "page1.block_ipv6": "阻止 IPv6",
   "page1.block_ping": "屏蔽 Ping",

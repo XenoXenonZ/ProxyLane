@@ -59,6 +59,9 @@
 #define IDC_CHECK_BLOCKUDP              1040
 #define IDC_STATIC_PAGE_TITLE           1041
 #define IDC_STATIC_PAGE_SUBTITLE        1042
+#define IDC_CHECK_AUTO_ATTACH            1151
+#define IDC_EDIT_AUTO_ATTACH_PATHS       1152
+#define IDC_STATIC_AUTO_ATTACH_HINT      1153
 #define IDC_BTN_COPY_LOG                1043
 #define IDC_BTN_CLEAR_LOG               1044
 #define IDC_STATIC_WORKFLOW_GROUP       1045

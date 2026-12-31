@@ -198,6 +198,8 @@
   "page1.direct_block_udp": "Block UDP (takes priority over interception)",
   "page1.proxy_udp": "Proxy UDP (SOCKS5 only)",
   "page1.proxy_children": "Proxy child processes",
+  "page1.auto_attach": "Automatically attach matching processes",
+  "page1.auto_attach_hint": "One executable path or wildcard per line. This rule is independent of child-process rules.",
   "page1.block_udp": "Block UDP (takes priority over UDP proxying)",
   "page1.block_ipv6": "Block IPv6",
   "page1.block_ping": "Block Ping",

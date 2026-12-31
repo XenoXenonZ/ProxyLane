@@ -109,6 +109,8 @@ private:
 	ProxyInfo m_ProxyInfo;
 	ProxyChain m_runtimeChain;	// empty = single upstream; guarded by m_runtimeLock
 	ProxySettingsInfo m_runtimeSettings;
+	BOOL m_runtimeAutoAttachEnabled = FALSE;
+	CString m_runtimeAutoAttachPaths;
 	CCriticalSection m_runtimeLock;
 	BOOL m_runtimeSettingsValid;
 	CString m_settingsValidationKey;
@@ -204,6 +206,7 @@ public:
 	//重载IProxySettings的成员函数////////////////////////////////////////////
 	BOOL GetProxyInfo(const LPPRCClient pPRCC, LPProxyInfo lpPI);
 	BOOL GetProxySettings(LPProxySettingsInfo lpPSI);
+	BOOL GetRuntimeAutoAttachSettings(BOOL* enabled, CString* paths);
 	INT GetProxyChain(const LPPRCClient pPRCC, LPProxyInfo lpHops, INT nCapacity);
 
 	//IProxyTesterCallback
@@ -254,6 +257,8 @@ public:
 	CSoftEdit   m_editRedirectDNS;
 	CToggleButton m_btnHookChildProcess;
 	CSoftEdit   m_editChildFilter;
+	CToggleButton m_btnAutoAttachProcesses;
+	CSoftEdit   m_editAutoAttachPaths;
 	CToggleButton m_radioChildFilterExclude;
 	CToggleButton m_radioChildFilterInclude;
 	CSoftEdit   m_editTargetFilter;

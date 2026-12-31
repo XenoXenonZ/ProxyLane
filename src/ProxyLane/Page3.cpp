@@ -6,6 +6,7 @@
 #include "../ProxyLaneHook/RundllHost.h"
 #include "ProxyLane.h"
 #include "Page3.h"
+#include <TlHelp32.h>
 #include "MainTab.h"
 #include "Page2.h"
 #include "AutomationOptions.h"
@@ -1451,6 +1452,7 @@ BEGIN_MESSAGE_MAP(CPage3, CModernDialog)
 	ON_MESSAGE(WM_STORE_LAUNCH_EVENT, &CPage3::OnStoreLaunchEvent)
 	ON_MESSAGE(WM_HOOKED_CHILD_BURST, &CPage3::OnHookedChildBurst)
 	ON_MESSAGE(WM_HELPER_REPLY, &CPage3::OnHelperReply)
+	ON_MESSAGE(WM_AUTO_ATTACH_PROCESS, &CPage3::OnAutoAttachProcess)
 	ON_MESSAGE(ProcessListAccessibility::ChangedMessage, &CPage3::OnProcessAccessibilityChanged)
 	ON_MESSAGE(ProcessListAccessibility::RequestMessage, &CPage3::OnProcessAccessibilityRequest)
 	ON_WM_SIZE()
@@ -4182,6 +4184,207 @@ void CPage3::OnProxyStateChanged(BOOL running)
 	{
 		m_hookedChildWatchStartTime = 0;
 	}
+	if (!running)
+	{
+		++m_autoAttachGeneration;
+		if (!m_autoAttachGeneration) ++m_autoAttachGeneration;
+		m_autoAttachWatch.Stop();
+		m_autoAttachWatchActive = FALSE;
+		m_autoAttachPaths.clear();
+		m_autoAttachPathText.Empty();
+		m_autoAttachAttempted.clear();
+	}
+	else
+	{
+		m_autoAttachAttempted.clear();
+		UpdateAutoAttachWatch();
+	}
+}
+
+void CPage3::OnAutoAttachSettingsChanged()
+{
+	UpdateAutoAttachWatch();
+}
+
+void CPage3::UpdateAutoAttachWatch()
+{
+	CPage1* page1 = g_MainTab ? g_MainTab->GetPage1() : NULL;
+	BOOL enabled = FALSE;
+	CString paths;
+	if (!g_MainTab || !g_MainTab->IsProxyRunning() || !page1 ||
+		!page1->GetRuntimeAutoAttachSettings(&enabled, &paths) || !enabled)
+	{
+		++m_autoAttachGeneration;
+		if (!m_autoAttachGeneration) ++m_autoAttachGeneration;
+		m_autoAttachWatch.Stop();
+		m_autoAttachWatchActive = FALSE;
+		m_autoAttachPaths.clear();
+		m_autoAttachPathText.Empty();
+		return;
+	}
+
+	const std::vector<std::wstring> patterns = AutoAttachRules::Parse(static_cast<LPCWSTR>(paths));
+
+	if (patterns.empty())
+	{
+		m_autoAttachWatch.Stop();
+		m_autoAttachWatchActive = FALSE;
+		m_autoAttachPaths.clear();
+		m_autoAttachPathText = paths;
+		return;
+	}
+	if (m_autoAttachWatchActive && m_autoAttachPathText == paths) return;
+
+	m_autoAttachWatch.Stop();
+	m_autoAttachWatchActive = FALSE;
+	m_autoAttachAttempted.clear();
+	m_autoAttachPaths.swap(patterns);
+	m_autoAttachPathText = paths;
+	++m_autoAttachGeneration;
+	if (!m_autoAttachGeneration) ++m_autoAttachGeneration;
+	if (!m_autoAttachWatch.Start(GetSafeHwnd(), WM_AUTO_ATTACH_PROCESS, m_autoAttachGeneration))
+	{
+		CString text;
+		text.Format(L"Automatic process attach watcher could not start, Win32=%lu.\r\n", GetLastError());
+		if (g_GlobalProxy) g_GlobalProxy->GetLogInstance()->LogText(text);
+		return;
+	}
+	m_autoAttachWatchActive = TRUE;
+	ScanExistingAutoAttachProcesses();
+}
+
+void CPage3::ScanExistingAutoAttachProcesses()
+{
+	HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+	if (snapshot == INVALID_HANDLE_VALUE)
+	{
+		CString text;
+		text.Format(L"Automatic process attach baseline scan failed, Win32=%lu.\r\n", GetLastError());
+		if (g_GlobalProxy) g_GlobalProxy->GetLogInstance()->LogText(text);
+		return;
+	}
+	PROCESSENTRY32 entry = {};
+	entry.dwSize = sizeof(entry);
+	if (Process32First(snapshot, &entry))
+	{
+		do { TryAutoAttachProcess(entry.th32ProcessID); }
+		while (Process32Next(snapshot, &entry));
+	}
+	CloseHandle(snapshot);
+}
+
+void CPage3::TryAutoAttachProcess(DWORD pid, BOOL fromStartEvent)
+{
+	if (!pid || pid == GetCurrentProcessId() || !m_autoAttachWatchActive ||
+		!g_MainTab || !g_MainTab->IsProxyRunning()) return;
+
+	const DWORD queryAccess = IsVistaOrLater() ? 0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */ : PROCESS_QUERY_INFORMATION;
+	HANDLE queryProcess = OpenProcess(queryAccess, FALSE, pid);
+	if (!queryProcess)
+	{
+		if (fromStartEvent && g_GlobalProxy)
+		{
+			CString text;
+			text.Format(L"Automatic process attach could not query PID %lu, Win32=%lu.\r\n", pid, GetLastError());
+			g_GlobalProxy->GetLogInstance()->LogText(text);
+		}
+		return;
+	}
+	FILETIME created = {}, exited = {}, kernel = {}, user = {};
+	WCHAR path[MAX_PATH] = {};
+	DWORD pathLength = _countof(path);
+	const BOOL haveIdentity = GetProcessTimes(queryProcess, &created, &exited, &kernel, &user);
+	const DWORD identityError = haveIdentity ? ERROR_SUCCESS : GetLastError();
+	const BOOL havePath = GetProcessFullPath(queryProcess, path, pathLength);
+	if (!haveIdentity || !havePath)
+	{
+		const DWORD error = haveIdentity ? GetLastError() : identityError;
+		CloseHandle(queryProcess);
+		CString text;
+		text.Format(L"Automatic process attach could not identify PID %lu, Win32=%lu.\r\n", pid, error);
+		if (g_GlobalProxy) g_GlobalProxy->GetLogInstance()->LogText(text);
+		return;
+	}
+	const ULONGLONG creationTime = (static_cast<ULONGLONG>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+	const bool matches = AutoAttachRules::Matches(path, m_autoAttachPaths);
+	if (!matches)
+	{
+		CloseHandle(queryProcess);
+		return;
+	}
+	if (!AutoAttachRules::ClaimLifetime(m_autoAttachAttempted, pid, creationTime))
+	{
+		CloseHandle(queryProcess);
+		return;
+	}
+
+	HookProcessIdentityInfo registered = {};
+	if (m_processRegistry && m_processRegistry->Get(pid, creationTime, &registered) &&
+		registered.hookState != PROCESS_HOOK_STATE_FAILED)
+	{
+		CloseHandle(queryProcess);
+		return;
+	}
+	CloseHandle(queryProcess);
+
+	HookNewProcessInfo target = {};
+	wcscpy_s(target.szAppPath, path);
+	target.dwProcessId = pid;
+	target.processCreateTime = creationTime;
+	HANDLE process = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
+	IProxyReceptionCentre* prc = g_GlobalProxy ? g_GlobalProxy->GetPRCInstance() : NULL;
+	char pipeName[MAX_PATH] = {};
+	BOOL injected = FALSE;
+	DWORD error = process ? ERROR_PIPE_NOT_CONNECTED : GetLastError();
+	if (process)
+	{
+		FILETIME currentCreated = {}, currentExited = {}, currentKernel = {}, currentUser = {};
+		const BOOL haveCurrentIdentity = GetProcessTimes(process, &currentCreated, &currentExited,
+			&currentKernel, &currentUser);
+		const ULONGLONG currentCreationTime =
+			(static_cast<ULONGLONG>(currentCreated.dwHighDateTime) << 32) | currentCreated.dwLowDateTime;
+		if (!haveCurrentIdentity)
+			error = GetLastError();
+		else if (currentCreationTime != creationTime)
+			error = ERROR_NOT_FOUND;
+		else if (!prc || !prc->GetPRCPipeName(pipeName, _countof(pipeName)))
+			error = ERROR_PIPE_NOT_CONNECTED;
+		else
+		{
+			if (m_processRegistry) m_processRegistry->MarkLateAttached(pid, creationTime);
+			SetLastError(ERROR_SUCCESS);
+			injected = InjectDll(process, pid, 0, pipeName);
+			error = injected ? ERROR_SUCCESS : GetLastError();
+		}
+		CloseHandle(process);
+	}
+
+	CPage2* page2 = g_MainTab ? g_MainTab->GetPage2() : NULL;
+	if (page2) page2->OnChildInjectionResult(&target, injected);
+	if (!injected && g_GlobalProxy)
+	{
+		CString text;
+		text.Format(L"Automatic process attach failed: PID %lu, target=\"%s\", Win32=%lu (0x%08lX).\r\n",
+			pid, path, error, error);
+		g_GlobalProxy->GetLogInstance()->LogText(text);
+	}
+}
+
+LRESULT CPage3::OnAutoAttachProcess(WPARAM generation, LPARAM processIdOrError)
+{
+	if (!m_autoAttachWatchActive || generation != m_autoAttachGeneration) return 0;
+	if (processIdOrError <= 0)
+	{
+		CString text;
+		text.Format(L"Automatic process start event subscription failed, HRESULT=0x%08lX.\r\n",
+			static_cast<DWORD>(processIdOrError));
+		if (g_GlobalProxy) g_GlobalProxy->GetLogInstance()->LogText(text);
+		m_autoAttachWatch.Stop();
+		m_autoAttachWatchActive = FALSE;
+		return 0;
+	}
+	TryAutoAttachProcess(static_cast<DWORD>(processIdOrError), TRUE);
+	return 0;
 }
 
 LRESULT CPage3::OnHookedChildBurst(WPARAM, LPARAM)
@@ -4603,7 +4806,7 @@ void CPage3::OnTimer(UINT_PTR nIDEvent)
 				g_MainTab && g_MainTab->IsProxyRunning() &&
 				m_processRegistry && m_processRegistry->SnapshotHooked(NULL, 0) > 0;
 			if (!m_storeLaunchAttempted.empty() || !m_hookedChildAttempted.empty() ||
-				!m_hookedChildObserved.empty() || shouldCheckChildren)
+				!m_hookedChildObserved.empty() || !m_autoAttachAttempted.empty() || shouldCheckChildren)
 			{
 				ProxyProcessIdentity::Snapshot snapshot;
 				if (ProxyProcessIdentity::QuerySnapshot(snapshot))
@@ -4611,6 +4814,7 @@ void CPage3::OnTimer(UINT_PTR nIDEvent)
 					StoreLaunchHistory::PruneExited(m_storeLaunchAttempted, snapshot);
 					StoreLaunchHistory::PruneExited(m_hookedChildAttempted, snapshot);
 					HookedChildWatch::PruneObserved(m_hookedChildObserved, snapshot);
+					AutoAttachRules::PruneExited(m_autoAttachAttempted, snapshot.creationTimes);
 					if (shouldCheckChildren)
 						CheckHookedChildren(&snapshot);
 				}

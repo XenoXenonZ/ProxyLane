@@ -76,6 +76,7 @@
     <ClCompile Include="ProfileSharing.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="ProcessStartWatch.cpp"><Filter>源文件</Filter></ClCompile>
     <ClCompile Include="Page2.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -197,6 +198,8 @@
     <ClInclude Include="ProfileShareCodec.h">
       <Filter>头文件</Filter>
     </ClInclude>
+    <ClInclude Include="ProcessStartWatch.h"><Filter>头文件</Filter></ClInclude>
+    <ClInclude Include="AutoAttachRules.h"><Filter>头文件</Filter></ClInclude>
     <ClInclude Include="Page2.h">
       <Filter>头文件</Filter>
     </ClInclude>

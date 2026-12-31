@@ -156,6 +156,8 @@ void CPage1::DoDataExchange(CDataExchange* pDX)
 	DDX_Control(pDX, IDC_EDIT_REDIRECT_DNS, m_editRedirectDNS);
 	DDX_Control(pDX, IDC_CHECK_HOOKCHILDPROCESS, m_btnHookChildProcess);
 	DDX_Control(pDX, IDC_EDIT_CHILDFILTER, m_editChildFilter);
+	DDX_Control(pDX, IDC_CHECK_AUTO_ATTACH, m_btnAutoAttachProcesses);
+	DDX_Control(pDX, IDC_EDIT_AUTO_ATTACH_PATHS, m_editAutoAttachPaths);
 	DDX_Control(pDX, IDC_RADIO_CHILDFILTER_EXCLUDE, m_radioChildFilterExclude);
 	DDX_Control(pDX, IDC_RADIO_CHILDFILTER_INCLUDE, m_radioChildFilterInclude);
 	DDX_Control(pDX, IDC_EDIT_TARGETFILTER, m_editTargetFilter);
@@ -225,6 +227,8 @@ BEGIN_MESSAGE_MAP(CPage1, CModernDialog)
 	ON_EN_CHANGE(IDC_EDIT_REDIRECT_DNS, &CPage1::OnProfileFieldChanged)
 	ON_BN_CLICKED(IDC_RADIO_CHILDFILTER_EXCLUDE, &CPage1::OnProfileFieldChanged)
 	ON_BN_CLICKED(IDC_RADIO_CHILDFILTER_INCLUDE, &CPage1::OnProfileFieldChanged)
+	ON_BN_CLICKED(IDC_CHECK_AUTO_ATTACH, &CPage1::OnProfileFieldChanged)
+	ON_EN_CHANGE(IDC_EDIT_AUTO_ATTACH_PATHS, &CPage1::OnProfileFieldChanged)
 	ON_BN_CLICKED(IDC_RADIO_TARGETFILTER_BYPASS, &CPage1::OnProfileFieldChanged)
 	ON_BN_CLICKED(IDC_RADIO_TARGETFILTER_PROXY, &CPage1::OnProfileFieldChanged)
 	ON_COMMAND(IDC_BUTTON_DELETE_PROFILE, &CPage1::OnCfgoptDelete)
@@ -748,8 +752,8 @@ void CPage1::LayoutSettingsPage()
             place(IDC_EDIT_DOH_URL, fieldsX, row, urlW, fieldH);
             place(IDC_EDIT_DOH_BOOTSTRAP, fieldsX + urlW + gapX, row, fieldsW - urlW, fieldH);
         }
-        const int height = m_activeTab == 0 ? row + max(fieldH, checkH) + S(16) - top
-            : max(S(220), client.Height() - margin - top);
+		const int height = m_activeTab == 0 ? row + max(fieldH, checkH) + S(16) - top
+			: max(m_activeTab == 1 ? S(340) : S(220), client.Height() - margin - top);
         const CRect frame(x0, top, x0 + contentW, top + height);
         place(IDC_STATIC_GROUP_OTHER, frame.left, frame.top, frame.Width(), frame.Height());
         place(IDC_STATIC_CHILDFILTER_GROUP, frame.left, frame.top, frame.Width(), frame.Height());
@@ -766,9 +770,13 @@ void CPage1::LayoutSettingsPage()
 		const int editY = filterRadioTop + S(32);
 		const int targetEditY = presetOnRadioRow ? editY : presetY + fieldH + S(8);
 		const int editH = max(S(48), hintY - S(6) - editY);
-		place(IDC_RADIO_CHILDFILTER_EXCLUDE, innerX, filterRadioTop, S(190), checkH);
-		place(IDC_RADIO_CHILDFILTER_INCLUDE, innerX + S(200), filterRadioTop, S(200), checkH);
-		place(IDC_EDIT_CHILDFILTER, innerX, editY, innerW, editH);
+		place(IDC_CHECK_AUTO_ATTACH, innerX, filterRadioTop, innerW, checkH);
+		place(IDC_EDIT_AUTO_ATTACH_PATHS, innerX, filterRadioTop + S(22), innerW, S(64));
+		place(IDC_STATIC_AUTO_ATTACH_HINT, innerX, filterRadioTop + S(88), innerW, S(24));
+		place(IDC_RADIO_CHILDFILTER_EXCLUDE, innerX, filterRadioTop + S(118), S(190), checkH);
+		place(IDC_RADIO_CHILDFILTER_INCLUDE, innerX + S(200), filterRadioTop + S(118), S(200), checkH);
+		const int childEditY = filterRadioTop + S(142);
+		place(IDC_EDIT_CHILDFILTER, innerX, childEditY, innerW, max(S(40), hintY - S(6) - childEditY));
 		place(IDC_STATIC_CHILDFILTER_HINT, innerX, hintY, innerW, hintH);
 		place(IDC_RADIO_TARGETFILTER_BYPASS, innerX, filterRadioTop, S(190), checkH);
 		place(IDC_RADIO_TARGETFILTER_PROXY, innerX + S(200), filterRadioTop, S(200), checkH);
@@ -956,6 +964,16 @@ BOOL CPage1::GetProxySettings(LPProxySettingsInfo lpPSI)
 		return FALSE;
 
 	*lpPSI = m_runtimeSettings;
+	return TRUE;
+}
+
+BOOL CPage1::GetRuntimeAutoAttachSettings(BOOL* enabled, CString* paths)
+{
+	if (!enabled || !paths) return FALSE;
+	CSingleLock runtimeLock(&m_runtimeLock, TRUE);
+	if (!m_runtimeSettingsValid) return FALSE;
+	*enabled = m_runtimeAutoAttachEnabled;
+	*paths = m_runtimeAutoAttachPaths;
 	return TRUE;
 }
 
@@ -1720,6 +1738,8 @@ BOOL CPage1::StartProxy(BOOL showErrors, CString* failureReason)
 
 	if (!GetProxySettingsFromUi(&runtimeSettings))
 		return FALSE;
+	CfgProxyItem activeProfile = {};
+	UIGetCfg(&activeProfile);
 	// UDP never goes through a chain: it stays unhooked (direct or blocked).
 	if (!ProxyTransportPolicy::SupportsUdpProxy(proxyInfo.GetProxyType()) || !chain.empty())
 		runtimeSettings.bHookUDP = FALSE;
@@ -1730,6 +1750,8 @@ BOOL CPage1::StartProxy(BOOL showErrors, CString* failureReason)
 		m_ProxyInfo = proxyInfo;
 		m_runtimeChain = chain;
 		m_runtimeSettings = runtimeSettings;
+		m_runtimeAutoAttachEnabled = activeProfile.bAutoAttachProcesses;
+		m_runtimeAutoAttachPaths = activeProfile.strAutoAttachPaths;
 		m_runtimeSettingsValid = TRUE;
 	}
 
@@ -1827,6 +1849,8 @@ BOOL CPage1::ApplyRuntimeSettings()
 
 	if (!GetProxySettingsFromUi(&runtimeSettings))
 		return FALSE;
+	CfgProxyItem activeProfile = {};
+	UIGetCfg(&activeProfile);
 	if (!ProxyTransportPolicy::SupportsUdpProxy(proxyInfo.GetProxyType()) || !chain.empty())
 		runtimeSettings.bHookUDP = FALSE;
 
@@ -1836,11 +1860,16 @@ BOOL CPage1::ApplyRuntimeSettings()
 		m_ProxyInfo = proxyInfo;
 		m_runtimeChain = chain;
 		m_runtimeSettings = runtimeSettings;
+		m_runtimeAutoAttachEnabled = activeProfile.bAutoAttachProcesses;
+		m_runtimeAutoAttachPaths = activeProfile.strAutoAttachPaths;
 		m_runtimeSettingsValid = TRUE;
 	}
 
 	if (g_MainTab)
+	{
 		g_MainTab->SetRunningProfile(GetCurrentProfileName(), TRUE);
+		g_MainTab->GetPage3()->OnAutoAttachSettingsChanged();
+	}
 	m_runtimeDirty = FALSE;
 	UpdateProxyStateUi();
 	UpdateProxyTestStatus();
@@ -2643,6 +2672,8 @@ void CPage1::UILoadCfg( CfgProxyItem *item )
 		m_btnRedirectPrivateDNS.SetCheck(BST_CHECKED);
 		m_editRedirectDNS.SetWindowText(_T("8.8.8.8"));
 		m_btnHookChildProcess.SetCheck(BST_CHECKED);
+		m_btnAutoAttachProcesses.SetCheck(BST_UNCHECKED);
+		m_editAutoAttachPaths.SetWindowText(_T(""));
 		m_editChildFilter.SetWindowText(_T(""));
 		m_radioChildFilterInclude.SetCheck(BST_CHECKED);
 		m_radioChildFilterExclude.SetCheck(BST_UNCHECKED);
@@ -2685,6 +2716,8 @@ void CPage1::UILoadCfg( CfgProxyItem *item )
 		m_btnBlockIPv6.SetCheck(item->bBlockIPv6 ? BST_CHECKED : BST_UNCHECKED);
 		m_btnBlockPing.SetCheck(item->bBlockPing ? BST_CHECKED : BST_UNCHECKED);
 		m_btnHookChildProcess.SetCheck(item->bHookChildProcess ? BST_CHECKED : BST_UNCHECKED);
+		m_btnAutoAttachProcesses.SetCheck(item->bAutoAttachProcesses ? BST_CHECKED : BST_UNCHECKED);
+		m_editAutoAttachPaths.SetWindowText(item->strAutoAttachPaths);
 		m_btnDNSLocal.SetCheck(item->dnsOpt==PSI_DNSOPT_LOCAL ? BST_CHECKED : BST_UNCHECKED);
 		m_btnDNSRemote.SetCheck(item->dnsOpt == PSI_DNSOPT_REMOTE);
         m_btnDNSDoh.SetCheck(item->dnsOpt == PSI_DNSOPT_DOH);
@@ -2750,6 +2783,9 @@ void CPage1::UIGetCfg( CfgProxyItem *item )
 	item->bBlockIPv6 = m_btnBlockIPv6.GetCheck() == BST_CHECKED;
 	item->bBlockPing = m_btnBlockPing.GetCheck() == BST_CHECKED;
 	item->bHookChildProcess = m_btnHookChildProcess.GetCheck() == BST_CHECKED;
+	item->bAutoAttachProcesses = m_btnAutoAttachProcesses.GetCheck() == BST_CHECKED;
+	m_editAutoAttachPaths.GetWindowText(item->strAutoAttachPaths);
+	item->strAutoAttachPaths.Trim();
 	item->dnsOpt = m_btnDNSDoh.GetCheck() ? PSI_DNSOPT_DOH : m_btnDNSLocal.GetCheck() ? PSI_DNSOPT_LOCAL : PSI_DNSOPT_REMOTE;
 	item->strFakeIpRange = GetFakeIpRange();
     m_editDohUrl.GetWindowText(item->strDohUrl); item->strDohUrl.Trim();
@@ -2835,7 +2871,8 @@ void CPage1::ShowTab(int nTab)
 		IDC_CHECK_REDIRECT_PRIVATE_DNS, IDC_EDIT_REDIRECT_DNS };
 	static const int idsChild[] = {
 		IDC_EDIT_CHILDFILTER, IDC_RADIO_CHILDFILTER_EXCLUDE, IDC_RADIO_CHILDFILTER_INCLUDE,
-		IDC_STATIC_CHILDFILTER_HINT, IDC_STATIC_CHILDFILTER_GROUP };
+		IDC_STATIC_CHILDFILTER_HINT, IDC_STATIC_CHILDFILTER_GROUP,
+		IDC_CHECK_AUTO_ATTACH, IDC_EDIT_AUTO_ATTACH_PATHS, IDC_STATIC_AUTO_ATTACH_HINT };
 	static const int idsTarget[] = {
 		IDC_EDIT_TARGETFILTER, IDC_RADIO_TARGETFILTER_BYPASS, IDC_RADIO_TARGETFILTER_PROXY,
 		IDC_STATIC_TARGETFILTER_HINT, IDC_STATIC_TARGETFILTER_GROUP, (int)kTargetPrivateNetworksId };

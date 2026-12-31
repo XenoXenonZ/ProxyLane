@@ -51,6 +51,8 @@ BOOL CProxyProfileStore::Load(CfgProxyItem& item, LoadMode mode) const
 	if (!ProfileIniSection::IsValidName(item.strName)) return FALSE;
 	const CString section = ProfileIniSection::FromName(item.strName);
 	item.bHookChildProcess = !!m_ini.GetDWORD(section, _T("HookChildProcess"), TRUE);
+	item.bAutoAttachProcesses = !!m_ini.GetDWORD(section, _T("AutoAttachProcesses"), FALSE);
+	item.strAutoAttachPaths = DecodeFilter(m_ini.GetString(section, _T("AutoAttachPaths")));
 	item.bHookTCP = !!m_ini.GetDWORD(section, _T("HookTCP"), TRUE);
 	item.bHookUDP = !!m_ini.GetDWORD(section, _T("HookUDP"), TRUE);
 	item.bBlockUDP = !!m_ini.GetDWORD(section, _T("BlockUDP"), FALSE);
@@ -243,6 +245,8 @@ BOOL CProxyProfileStore::Save(CfgProxyItem& item)
 	CIniFile ini; ini.SetIniFileName(path); ini.staging = true;
 	const CString section = ProfileIniSection::FromName(item.strName);
 	if (!ini.SetDWORD(section, _T("HookChildProcess"), item.bHookChildProcess)) return false;
+	if (!ini.SetDWORD(section, _T("AutoAttachProcesses"), item.bAutoAttachProcesses)) return false;
+	if (!ini.SetString(section, _T("AutoAttachPaths"), EncodeFilter(item.strAutoAttachPaths))) return false;
 	if (!ini.SetDWORD(section, _T("HookTCP"), item.bHookTCP)) return false;
 	if (!ini.SetDWORD(section, _T("HookUDP"), item.bHookUDP)) return false;
 	if (!ini.SetDWORD(section, _T("BlockUDP"), item.bBlockUDP)) return false;

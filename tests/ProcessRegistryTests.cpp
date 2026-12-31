@@ -1,5 +1,6 @@
 #include "ProcessRegistry.h"
 #include "ProcessImagePath.h"
+#include "AutoAttachRules.h"
 #include <iostream>
 #include <thread>
 
@@ -14,6 +15,26 @@ static ULONGLONG CreationTime(HANDLE process)
 	FILETIME created, exited, kernel, user;
 	if (!GetProcessTimes(process, &created, &exited, &kernel, &user)) return 0;
 	return ((ULONGLONG)created.dwHighDateTime << 32) | created.dwLowDateTime;
+}
+
+static bool AutoAttachRuleTests()
+{
+	const std::vector<std::wstring> patterns = AutoAttachRules::Parse(
+		L"  # comment\r\nC:\\Apps\\ChatGPT\\ChatGPT.exe\nD:\\Tools\\*.exe  \r\n");
+	if (patterns.size() != 2 || !AutoAttachRules::Matches(L"C:\\Apps\\ChatGPT\\ChatGPT.exe", patterns) ||
+		!AutoAttachRules::Matches(L"D:\\Tools\\helper.EXE", patterns) ||
+		AutoAttachRules::Matches(L"D:\\Other\\helper.exe", patterns) ||
+		AutoAttachRules::Matches(L"C:\\Apps\\ChatGPT\\ChatGPT.exe", std::vector<std::wstring>())) return false;
+	std::set<std::pair<DWORD, ULONGLONG> > attempted;
+	return AutoAttachRules::ClaimLifetime(attempted, 73, 100) &&
+		!AutoAttachRules::ClaimLifetime(attempted, 73, 100) &&
+		AutoAttachRules::ClaimLifetime(attempted, 73, 200) &&
+		([&]() {
+			std::map<DWORD, ULONGLONG> live;
+			live[73] = 200;
+			AutoAttachRules::PruneExited(attempted, live);
+			return attempted.size() == 1 && attempted.begin()->second == 200;
+		})();
 }
 
 static bool SnapshotParsingTests()
@@ -136,7 +157,8 @@ static bool ImagePathTests()
 
 int ProcessRegistryTestsMain()
 {
-	if (!SnapshotParsingTests() || !SnapshotDetailsTests() || !ImagePathTests()) return RegistryFailure(__LINE__);
+	if (!SnapshotParsingTests() || !SnapshotDetailsTests() || !ImagePathTests() || !AutoAttachRuleTests())
+		return RegistryFailure(__LINE__);
 	CProcessRegistry registry;
 	HookProcessIdentityInfo identity = { 0 }, result = { 0 };
 	if (registry.Register(&identity) || registry.Update(0, 100, 0) ||
